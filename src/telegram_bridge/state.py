@@ -53,10 +53,11 @@ class StateStore:
             return {"bots": {}}
 
     def load(self, bot):
-        """Returns {"sessions", "cwds", "chats", "ctx", "parked"}: {int: str}, {int: str}, {int: [msgs]},
-        {int: {"tokens", "window", "pct", "warned": [levels], "trimmed": bool}}, {int: {"sid", "ctx"}} (empty parts if none)."""
+        """Returns {"sessions", "cwds", "chats", "ctx", "parked", "models"}: {int: str}, {int: str}, {int: [msgs]},
+        {int: {"tokens", "window", "pct", "warned": [levels], "trimmed": bool}}, {int: {"sid", "ctx"}},
+        {int: [model, effort?]} (empty parts if none)."""
         b = self._read().get("bots", {}).get(bot) or {}
-        out = {"sessions": {}, "cwds": {}, "chats": {}, "ctx": {}, "parked": {}}
+        out = {"sessions": {}, "cwds": {}, "chats": {}, "ctx": {}, "parked": {}, "models": {}}
         try:
             out["sessions"] = {int(k): str(v) for k, v in (b.get("sessions") or {}).items()}
             out["cwds"] = {int(k): str(v) for k, v in (b.get("cwds") or {}).items()}
@@ -64,12 +65,13 @@ class StateStore:
             out["ctx"] = {int(k): _clean_ctx(v) for k, v in (b.get("ctx") or {}).items() if isinstance(v, dict)}
             out["parked"] = {int(k): {"sid": str(v["sid"]), "ctx": _clean_ctx(v.get("ctx") or {})}
                              for k, v in (b.get("parked") or {}).items() if isinstance(v, dict) and v.get("sid")}
+            out["models"] = {int(k): [str(x) for x in v] for k, v in (b.get("models") or {}).items() if v}
         except Exception as e:
             log.warning("sessions for bot %s unreadable (%s); starting empty", bot, type(e).__name__)
-            return {"sessions": {}, "cwds": {}, "chats": {}, "ctx": {}, "parked": {}}
+            return {"sessions": {}, "cwds": {}, "chats": {}, "ctx": {}, "parked": {}, "models": {}}
         return out
 
-    def save(self, bot, sessions, cwds, chats, ctx=None, parked=None):
+    def save(self, bot, sessions, cwds, chats, ctx=None, parked=None, models=None):
         with self._lock:
             d = self._read()
             d.setdefault("bots", {})[bot] = {
@@ -78,6 +80,7 @@ class StateStore:
                 "chats": clean_history(chats),
                 "ctx": {str(k): _clean_ctx(v) for k, v in (ctx or {}).items() if v},
                 "parked": {str(k): {"sid": v["sid"], "ctx": _clean_ctx(v["ctx"])} for k, v in (parked or {}).items()},
+                "models": {str(k): v for k, v in (models or {}).items()},
             }
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)

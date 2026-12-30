@@ -40,6 +40,11 @@ COMPACTED_NOTICE = "ℹ️ Context was compacted (older parts summarized)."
 LARGE_SESSION_TOKENS = 30000
 
 
+def compacted_reply(tokens):
+    was = f" (it had ~{round(tokens / 1000)}k tokens)" if tokens else ""
+    return f"🗜️ Conversation compacted{was}. The next reply shows the new size."
+
+
 def trimmed_notice(keep=24):
     return f"ℹ️ Older chat messages dropped from my memory (keeps the last {keep})."
 

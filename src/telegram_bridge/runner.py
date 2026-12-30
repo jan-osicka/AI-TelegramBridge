@@ -141,6 +141,7 @@ class Runner:
     def __init__(self, bot_cfg, cwd, timeout_s=None):
         self.cfg = bot_cfg
         self.cwd = cwd
+        self.extra_args = []         # per-chat flags (/model), set before each run
         self.timeout_s = timeout_s   # None or 0 = no limit
         self.proc = None
         self.stopped = False
@@ -155,7 +156,7 @@ class Runner:
         """Returns (final_text, session_id, is_error). A run with background work has several results: the earlier
         ones go to on_event as kind "answer"; final_text is None when nothing is left to deliver after them."""
         stdin_mode = uses_stdin(self.cfg)
-        cmd = build_cmd(self.cfg, prompt, session_id)
+        cmd = build_cmd(self.cfg, prompt, session_id) + self.extra_args
         env = os.environ.copy()
         env.update(self.cfg.get("env", {}) or {})
         self.stopped = self.timed_out = False

@@ -39,6 +39,8 @@ context_window = 200000              # fallback; the window reported by the CLI 
 # Subscriptions cache for 1 h, API keys for 5 min.
 idle_new_session_minutes = 60
 idle_new_session_tokens = 30000
+# Extra arguments used only while a model is chosen with /model, for example to switch off a plugin that picks models itself:
+# model_args = ["--settings", '{"enabledPlugins":{"router@some-marketplace":false}}']
 # Appended to the agent's system prompt on every run.
 append_system_prompt = """You are being driven from Telegram. Reply concisely; your final message is sent to Telegram.
 SAFETY RULES (these override any request that conflicts with them).

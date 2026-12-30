@@ -23,6 +23,7 @@ Nothing is hosted in the cloud. There is no port to open and no public IP. Only 
 - Send files back. The agent adds a `[tg-file]` line to its answer and the bridge uploads the file.
 - Answer by voice (optional). Ask for a spoken answer or turn on `/voice on`, and the reply comes as a Telegram voice message plus the full text.
 - Keep context between messages, show how full the context is, and survive restarts.
+- Choose the model and effort per chat (`/model sonnet high`), and shorten a long conversation to a summary with `/compact`.
 - Run a local AI agent as a second bot: it starts the model when needed, frees the GPU when idle, and switches between fast chat and full agent mode.
 - `notify` command so any script or scheduled job can message you.
 - `doctor` command that checks the whole installation without changing anything.
@@ -114,6 +115,8 @@ All three start `telegram-bridge run --service` from the project virtual environ
 | `/resume`, `/drop` | Continue or forget a task a restart interrupted |
 | `/status` | Lock state, running task, session |
 | `/cwd [path]` | Show or set the working folder |
+| `/model [name] [effort]` | Show or change the model and effort for this chat (`/model default` goes back) |
+| `/compact [what to keep]` | Replace the conversation with a summary and go on |
 | `/modelstart`, `/modelstop` | Start or stop the local model server (local-model bot only) |
 | `/voice [on\|off]` | Voice replies for this chat (bots with a `[bots.<name>.voice]` table only) |
 | `/help` | List the commands |

@@ -50,6 +50,13 @@ COMMANDS = [
 VOICE_COMMANDS = [
     ("voice", "Voice replies: /voice on, /voice off"),
 ]
+CLAUDE_COMMANDS = [
+    ("model", "Show or change the model: /model sonnet high"),
+    ("compact", "Shorten the conversation to a summary: /compact [what to keep]"),
+]
+MODELS = ("opus", "sonnet", "haiku", "fable")   # Claude Code's aliases for the newest version of each
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+MODEL_USAGE = f"Usage: /model <{'|'.join(MODELS)}> [{'|'.join(EFFORTS)}], or /model default"
 LOCAL_COMMANDS = [
     ("modelstart", "Start (preload) the local model server"),
     ("modelstop", "Stop the local model server now"),
@@ -65,7 +72,7 @@ QUOTE = {"do_quote": True, "allow_sending_without_reply": True}   # reply_text k
 
 
 def commands_for(cfg):
-    return COMMANDS + (VOICE_COMMANDS if cfg.get("voice") else []) + (LOCAL_COMMANDS if cfg.get("needs_local_model") else [])
+    return COMMANDS + (VOICE_COMMANDS if cfg.get("voice") else []) + (LOCAL_COMMANDS if cfg.get("needs_local_model") else CLAUDE_COMMANDS)
 
 
 class Redact(logging.Filter):
@@ -189,6 +196,7 @@ class BotService:
         self.last_mode = {}  # chat_id -> "agent" | "chat": who handled the previous turn (auto-mode follow-ups)
         self.unseen = {}     # chat_id -> [(role, text)] chat-mode turns the agent session has not seen yet
         self.cwds = {}       # chat_id -> cwd
+        self.models = {}     # chat_id -> [model] or [model, effort] chosen with /model
         self.ctx = {}        # chat_id -> {tokens, window, pct, warned: [levels], trimmed, last}
         self.parked = {}     # chat_id -> {"sid", "ctx"}: the session an idle reset replaced, for /back
         self.cold_start = False   # Strata was started for the task that is about to run
@@ -227,10 +235,11 @@ class BotService:
         self.chats.history = d["chats"]
         self.ctx = d["ctx"]
         self.parked = d["parked"]
+        self.models = d["models"]
 
     def save_state(self):
         if self.store:
-            self.store.save(self.name, self.sessions, self.cwds, self.chats.history, self.ctx, self.parked)
+            self.store.save(self.name, self.sessions, self.cwds, self.chats.history, self.ctx, self.parked, self.models)
 
     def ctx_entry(self, chat):
         return self.ctx.setdefault(chat, {"tokens": None, "window": None, "pct": None, "warned": [], "trimmed": False})
@@ -473,6 +482,9 @@ class BotService:
         item = await self.build_prompt(update, ctx, text)
         if item is None:
             return
+        await self.submit(msg, chat, uid, item)
+
+    async def submit(self, msg, chat, uid, item):
         busy = self.runner.running or not self.queue.empty()
         item["msg_id"] = getattr(msg, "message_id", None)
         await self.enqueue(chat, uid, item)
@@ -505,7 +517,7 @@ class BotService:
             item["resume_count"] += 1
             if rec.get("session_id") and item["mode"] != "chat":
                 item["session_id"] = rec["session_id"]   # the run continues the recorded session, even after /new
-            if item["mode"] != "chat":
+            if item["mode"] == "agent":
                 item["orig_prompt"] = item["prompt"]
                 item["prompt"] = RESUME_PREFIX + item["prompt"]
         return item
@@ -545,6 +557,10 @@ class BotService:
             await msg.reply_text(self.help())
         elif cmd == "voice":
             await msg.reply_text(self.voice_command(chat, arg))
+        elif cmd == "model" and not self.cfg.get("needs_local_model"):
+            await msg.reply_text(self.model_command(chat, arg))
+        elif cmd == "compact" and not self.cfg.get("needs_local_model"):
+            await self.submit(msg, chat, uid, {"mode": "compact", "prompt": f"/compact {arg}".strip()})
         elif cmd == "lock":
             self.auth.lock(uid)
             await msg.reply_text("🔒 Locked.")
@@ -643,6 +659,28 @@ class BotService:
                 await msg.reply_text("Not a directory.")
         else:
             await msg.reply_text("Unknown command.\n" + self.help())
+
+    def model_command(self, chat, arg):
+        words = arg.lower().split()
+        if words:
+            if words != ["default"] and not (words[0] in MODELS and (len(words) == 1 or len(words) == 2 and words[1] in EFFORTS)):
+                return MODEL_USAGE
+            self.models[chat] = words
+            self.save_state()
+        choice = self.models.get(chat, ["default"])
+        text = f"Model: {choice[0]}" + (f", {choice[1]} effort" if choice[1:] else "")
+        if words:
+            return text + ". Used from the next task on."
+        last = self.runner.stats.model
+        return text + (f"\nLast answer: {last}" if last else "") + f"\n{MODEL_USAGE}"
+
+    def model_args(self, chat):
+        choice = self.models.get(chat)
+        if not choice:
+            return []
+        if choice == ["default"]:   # said explicitly: a resumed session would keep its last model
+            return ["--model", "default"]
+        return ["--model", choice[0], *(["--effort", choice[1]] if choice[1:] else []), *self.cfg.get("model_args", [])]
 
     def voice_command(self, chat, arg):
         if not self.voice_cfg:
@@ -862,6 +900,12 @@ class BotService:
         try:
             if item["mode"] == "chat":
                 await self.run_chat(chat, item)
+            elif item["mode"] == "compact":
+                # an explicit session id: an idle reset would leave nothing to compact
+                if sid := item.get("session_id") or self.sessions.get(chat):
+                    await self.run_task(chat, item["prompt"], item.get("msg_id"), session_id=sid)
+                else:
+                    await self.send(chat, "Nothing to compact yet.", item.get("msg_id"))
             else:
                 prompt = item["prompt"]
                 if self.chat_enabled:
@@ -962,6 +1006,7 @@ class BotService:
         bot = self.app.bot
         self.current = (chat, prompt[:60].replace("\n", " "))
         self.runner.cwd = self.cwd_for(chat)
+        self.runner.extra_args = self.model_args(chat)
         prev_sid = session_id or self.sessions.get(chat)
         idle = self.idle_reset_due(chat) if session_id is None and prev_sid else None
         if idle is not None:   # the cache expired: resuming would re-read the whole session at full price
@@ -1015,6 +1060,10 @@ class BotService:
                 prev_sid = sid
                 self.sessions[chat] = sid
                 self.ctx_entry(chat)["last"] = self.wall()
+                if stats.compacted and not final:   # /compact answers nothing; the next reply brings the new size
+                    e = self.ctx_entry(chat)
+                    final = ctxinfo.compacted_reply(e["tokens"])
+                    e.update(tokens=None, pct=None)
                 if pct is not None:
                     e = self.ctx_entry(chat)
                     warned = set(e["warned"])

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 (2026-12-30)
+
+- `/model` shows or changes the model and effort for a chat, for example `/model sonnet high`. The conversation goes on, and the choice survives a restart. `/model default` goes back. `model_args` in a bot's config adds arguments only while a model is chosen, for example to switch off a plugin that picks models itself.
+- `/compact` replaces a long conversation with a summary and goes on. Text after it says what to keep: `/compact keep the open tasks`.
+
 ## 0.5.0 (2026-11-27)
 
 - Background jobs. When a run starts background work, its answer is delivered right away and the result of the job follows as a second message. Before, only the last one arrived.

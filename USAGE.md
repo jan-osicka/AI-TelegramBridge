@@ -22,6 +22,8 @@ Each bot keeps one pinned message in your private chat that shows whether the br
 | `/resume`, `/drop` | Continue or forget the task that a restart interrupted (see below) |
 | `/status` | Lock state, running task, session |
 | `/cwd [path]` | Show or set the working folder (only inside `allowed_cwd_roots`) |
+| `/model [name] [effort]` | Show or change the model for this chat: `/model sonnet high`. Names: `opus`, `sonnet`, `haiku`, `fable`; efforts: `low`, `medium`, `high`, `xhigh`, `max`. `/model default` goes back. Not for bots with `needs_local_model` |
+| `/compact [what to keep]` | Replace the conversation with a summary and go on, for example `/compact keep the open tasks`. Not for bots with `needs_local_model` |
 | `/voice [on\|off]` | Voice replies for this chat (only for bots with a `[bots.<name>.voice]` table) |
 | `/modelstart`, `/modelstop` | Start or stop the local model (only for bots with `needs_local_model`) |
 | `/help` | List the commands |
@@ -31,6 +33,8 @@ Anything else is a task for the agent.
 ## Working with the agent
 
 - While a task runs, one status message is edited with the elapsed time, the current tool and subagents. Messages sent meanwhile wait in a queue.
+- `/model` applies from the next task, keeps the conversation, and stays until you change it, also after `/exit` and a restart. The new model re-reads the whole conversation once, so on a long one `/compact` or `/exit` first is cheaper. If a plugin picks models on its own, switch it off for chosen models with `model_args` in the bot's config, otherwise it can override your choice.
+- `/compact` reads the whole conversation once to write the summary, so it pays off when you want to go on with a long one. For a new topic `/exit` is cheaper. The agent's fixed instructions stay, so a short conversation hardly shrinks.
 - The reply ends with a context line such as `42% context`.
 - If the agent leaves work running in the background, its answer comes right away and the result follows as another message. New messages wait until the background work ends.
 - If Telegram cannot be reached, the answer is saved (with secrets masked, in `inflight.json`) and sent again every 30 seconds, also after a restart, for up to 7 days. After a timeout Telegram may have received it already, so the bridge first looks for it: it forwards the few messages that could be it to the same chat, silently, compares them and deletes the copies at once.
